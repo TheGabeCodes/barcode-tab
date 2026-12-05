@@ -1,0 +1,16 @@
+{
+  "name": "Barcode Tab",
+  "short_name": "Barcode Tab",
+  "description": "Put it on my tab. Scan barcodes with your phone's camera and copy them out as a list.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1E2026",
+  "theme_color": "#1E2026",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

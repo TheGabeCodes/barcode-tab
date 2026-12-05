@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#1E2026">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Barcode Tab">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Put it on my tab. Scan barcodes with your phone's camera and copy them out as a list. No app, no scanner.">
+<title>Barcode Tab</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+  :root {
+    --bg: #1E2026; --surface: #272A31; --line: #353943; --text: #F4F1EA; --muted: #A3A8B2;
+    --accent: #F3C64B; --accent-ink: #16171A; --accent-text: #F3C64B;
+    --ok: #5BCB95; --bad: #FF7B6E; --detect: #5BCB95;
+    --radius: 14px; --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    color-scheme: dark;
+  }
+  :root[data-theme="light"] {
+    --bg: #F6F4EF; --surface: #FFFFFF; --line: #E3E0D8; --text: #1E2026; --muted: #5B606B;
+    --accent-text: #7A5C00; --ok: #1E7F52; --bad: #C2362B;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif; }
+  body { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  main { max-width: 560px; margin: 0 auto; padding: 14px 16px 28px; }
+  button, select, input { font: inherit; color: inherit; }
+  button { border: 0; background: none; cursor: pointer; }
+  .hidden { display: none !important; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .logo { width: 40px; height: 40px; flex: 0 0 auto; }
+  .brand { flex: 1; min-width: 0; }
+  .wordmark { font-family: "Space Grotesk", -apple-system, system-ui, sans-serif; font-weight: 650;
+    font-size: 21px; letter-spacing: -0.02em; line-height: 1.1; margin: 0; }
+  .wordmark span { color: var(--accent-text); }
+  .tagline { margin: 1px 0 0; color: var(--muted); font-size: 13px; }
+  .mode-select { appearance: none; -webkit-appearance: none; background: var(--surface); border: 1px solid var(--line);
+    border-radius: 999px; padding: 8px 30px 8px 14px; font-size: 14px; font-weight: 600;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: right 15px center, right 10px center; background-size: 5px 5px; background-repeat: no-repeat; min-height: 40px; }
+
+  .banner { border-radius: var(--radius); padding: 10px 12px; font-size: 14px; margin-bottom: 10px;
+    background: var(--surface); border: 1px solid var(--line); display: flex; gap: 10px; align-items: flex-start; }
+  .banner p { margin: 0; flex: 1; }
+  .banner.warn { border-color: var(--accent); }
+  .banner button { color: var(--accent-text); font-weight: 600; padding: 0 2px; min-height: 24px; }
+
+  .cam { position: relative; background: #000; border-radius: var(--radius); overflow: hidden; aspect-ratio: 4 / 3;
+    outline: 3px solid transparent; outline-offset: -3px; transition: outline-color .12s; }
+  .cam.detected { outline-color: var(--detect); }
+  .cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .guide { position: absolute; left: 9%; right: 9%; top: 31%; bottom: 31%; border: 2px solid rgba(255,255,255,.75);
+    border-radius: 10px; box-shadow: 0 0 0 9999px rgba(0,0,0,.5); pointer-events: none; transition: border-color .12s; }
+  .cam.detected .guide { border-color: var(--detect); }
+  .seen { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); background: var(--detect); color: #0E2A1C;
+    font: 700 15px var(--mono); padding: 5px 10px; border-radius: 8px; white-space: nowrap; }
+  .cam-msg { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; align-items: center;
+    justify-content: center; text-align: center; padding: 20px; color: #C9CDD4; font-size: 14px; }
+  .overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .zoombar { position: absolute; left: 10px; top: 10px; display: flex; gap: 4px; background: rgba(0,0,0,.55); padding: 3px; border-radius: 10px; }
+  .zoom { color: #fff; font-size: 13px; font-weight: 700; min-width: 40px; min-height: 32px; border-radius: 8px; }
+  .zoom[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  .hint { margin: 8px 2px 0; font-size: 13px; color: var(--muted); }
+  .runbadge { position: absolute; left: 10px; bottom: 10px; z-index: 4; width: 36px; height: 36px; border-radius: 50%;
+    background: var(--accent); color: var(--accent-ink); display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 2px 8px rgba(0,0,0,.35); pointer-events: none; }
+  .runbadge svg { width: 20px; height: 20px; }
+  /* Scan feedback on the camera view: a frame pulse plus a big symbol that fades out. */
+  .cam::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 2;
+    box-shadow: inset 0 0 0 0 transparent; }
+  .cam.pulse-add::before { animation: pulse-add .6s ease-out; }
+  .cam.pulse-dup::before { animation: pulse-dup .7s ease-out; }
+  @keyframes pulse-add { 0% { box-shadow: inset 0 0 0 10px #5BCB95, inset 0 0 40px rgba(91,203,149,.55); } 100% { box-shadow: inset 0 0 0 0 transparent; } }
+  @keyframes pulse-dup { 0%, 40% { box-shadow: inset 0 0 0 10px #F3C64B, inset 0 0 40px rgba(243,198,75,.5); } 100% { box-shadow: inset 0 0 0 0 transparent; } }
+  .signal { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; pointer-events: none; opacity: 0;
+    display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-radius: 16px; background: rgba(0,0,0,.6);
+    font: 800 26px/1 -apple-system, system-ui, sans-serif; white-space: nowrap; }
+  .signal .ic { font-size: 34px; }
+  .signal.add { color: #5BCB95; } .signal.dup { color: #F3C64B; }
+  .signal.show { animation: sig 0.9s ease-out; }
+  @keyframes sig { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.85); } 12% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    65% { opacity: 1; } 100% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .cam.pulse-add::before, .cam.pulse-dup::before { animation-duration: 1s; animation-timing-function: linear; }
+    @keyframes sig { 0% { opacity: 0; } 15% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+  }
+  .diag { margin: 4px 2px 0; font: 11px/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; min-height: 1em; }
+  .shot { margin-top: 10px; }
+  .shot svg { width: 100%; height: auto; display: block; border-radius: 10px; background: #000; }
+  .shot .q { fill: rgba(91, 203, 149, .16); stroke: #5BCB95; stroke-linejoin: round; }
+  .shot .q.flag { fill: rgba(255, 123, 110, .16); stroke: #FF7B6E; }
+  .shot .q.dup { fill: rgba(163, 168, 178, .16); stroke: #A3A8B2; }
+  .shot .n { fill: #5BCB95; } .shot .n.flag { fill: #FF7B6E; } .shot .n.dup { fill: #A3A8B2; }
+  .shot text { fill: #0E2A1C; font-weight: 800; font-family: -apple-system, system-ui, sans-serif; }
+  .shot-cap { margin: 6px 2px 0; font-size: 13px; color: var(--muted); }
+  .num { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 13px; background: #5BCB95; color: #0E2A1C; }
+  .num.flag { background: #FF7B6E; color: #2A0E0B; }
+  .num.dup { background: #A3A8B2; color: #16171A; }
+  .torch { position: absolute; right: 10px; top: 10px; background: rgba(0,0,0,.55); color: #fff; padding: 7px 11px;
+    border-radius: 9px; font-size: 13px; font-weight: 600; }
+  .torch[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; padding: 0 16px;
+    border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); font-weight: 600; text-decoration: none; }
+  a.btn { color: var(--text); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn:disabled { opacity: .45; }
+  .btn.sm { min-height: 40px; padding: 0 12px; font-size: 14px; }
+  .row { display: flex; gap: 8px; margin-top: 10px; }
+  .row .grow { flex: 1; }
+  label.btn input { display: none; }
+
+  .panel { margin-top: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+  .status { color: var(--muted); font-size: 14px; margin: 0; }
+  .cand { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  .cand .grow { flex: 1; min-width: 0; }
+  .code { font: 600 19px/1.2 var(--mono); letter-spacing: .01em; overflow-wrap: anywhere; }
+  .note { font-size: 13px; margin-top: 2px; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .muted { color: var(--muted); }
+
+  .manual { display: flex; gap: 8px; margin-top: 10px; }
+  .manual input { flex: 1; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 0 12px; min-height: 48px; font: 16px var(--mono); }
+
+  .tab-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 22px 0 6px; }
+  .tab-head h2 { margin: 0; font-size: 17px; }
+  .pill { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); }
+  .mode-help { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+  ul.tab { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); overflow: hidden; }
+  ul.tab > li { border-top: 1px solid var(--line); }
+  ul.tab > li:first-child { border-top: 0; }
+  ul.tab > li.empty { color: var(--muted); text-align: center; padding: 18px; }
+  .item { display: flex; align-items: center; gap: 8px; padding: 8px 6px 8px 12px; min-height: 52px; }
+  .item .main { flex: 1; min-width: 0; }
+  .item .code-btn { font: 600 17px var(--mono); padding: 4px 0; text-align: left; overflow-wrap: anywhere; }
+  .item .flags { font-size: 12px; }
+  .thumb { flex: none; width: 66px; height: 44px; border-radius: 8px; overflow: hidden; background: var(--bg); border: 1px solid var(--line); padding: 0; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .strip { margin: 6px 0 2px; }
+  .strip .lbl { font-size: 12px; color: var(--muted); margin: 0 0 4px; }
+  .strip .row-scroll { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+  .strip button { flex: none; position: relative; width: 108px; height: 72px; border-radius: 10px; overflow: hidden; padding: 0; border: 1px solid var(--line); background: var(--bg); }
+  .strip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .strip .n { position: absolute; left: 4px; bottom: 4px; font: 700 11px var(--mono); color: #fff; background: rgba(0,0,0,.6); border-radius: 6px; padding: 1px 5px; }
+  .viewer { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.85); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; }
+  .viewer img { max-width: 100%; max-height: 40vh; border-radius: 12px; }
+  .viewer img.hidden { display: none; }
+  .viewer p { color: #fff; margin: 0; font: 600 16px var(--mono); text-align: center; }
+  .viewer .fine { font: 13px system-ui, sans-serif; color: #ccc; }
+  .qty { display: flex; align-items: center; gap: 2px; }
+  .qty button { width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--line); font-size: 18px; line-height: 1; }
+  .qty span { min-width: 30px; text-align: center; font: 700 16px var(--mono); }
+  .icon-btn { width: 40px; height: 40px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+  .icon-btn[aria-expanded="true"] { background: var(--bg); color: var(--text); }
+  .icon-btn svg { width: 20px; height: 20px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 12px; }
+  .actions .lbl { width: 100%; font-size: 12px; color: var(--muted); }
+  .edit-input { width: 100%; background: var(--bg); border: 1px solid var(--accent); border-radius: 8px; padding: 6px 8px; font: 600 17px var(--mono); }
+
+  .exports { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+  .clear { width: 100%; margin-top: 10px; color: var(--bad); }
+  .clear.armed { background: var(--bad); border-color: var(--bad); color: #fff; }
+  textarea.fallback { width: 100%; height: 130px; margin-top: 10px; background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 10px; font: 14px var(--mono); }
+
+  footer { margin-top: 30px; padding-top: 16px; border-top: 1px solid var(--line); display: grid; gap: 12px; font-size: 14px; color: var(--muted); }
+  footer .set { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  footer select { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; min-height: 40px; }
+  footer input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--accent); }
+  footer .fine { font-size: 12px; }
+  footer .credit { margin: 0; text-align: center; }
+  footer a { color: var(--accent-text); }
+
+  .toast { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    background: var(--text); color: var(--bg); padding: 11px 14px; border-radius: 12px; font-size: 14px; display: flex; gap: 14px;
+    align-items: center; box-shadow: 0 8px 28px rgba(0,0,0,.35); z-index: 20; max-width: 92vw; }
+  .toast button { color: #7A5C00; font-weight: 700; min-height: 24px; }
+  :root[data-theme="light"] .toast button { color: #F3C64B; }
+  .toast.dup { background: var(--accent); color: var(--accent-ink); font-weight: 650; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <svg width="40" height="40" viewBox="0 0 120 120" aria-hidden="true" class="logo"><rect width="120" height="120" rx="28" fill="#16171A"></rect><g fill="#F3C64B"><rect x="15" y="52" width="3" height="48"></rect><rect x="20" y="52" width="2" height="48"></rect><rect x="24" y="52" width="5" height="48"></rect><rect x="31" y="52" width="2" height="48"></rect><rect x="35" y="52" width="3" height="48"></rect><rect x="39" y="52" width="1" height="48"></rect></g><g fill="#F4F1EA"><circle cx="21.75" cy="46" r="7"></circle><circle cx="33.25" cy="45" r="7"></circle><rect x="14" y="47" width="27" height="8" rx="2"></rect></g><g fill="#F3C64B"><rect x="46" y="52" width="2" height="48"></rect><rect x="50" y="52" width="4" height="48"></rect><rect x="56" y="52" width="2" height="48"></rect><rect x="60" y="52" width="3" height="48"></rect><rect x="65" y="52" width="2" height="48"></rect><rect x="69" y="52" width="2" height="48"></rect></g><g fill="#F4F1EA"><circle cx="52.75" cy="46" r="7"></circle><circle cx="64.25" cy="45" r="7"></circle><rect x="45" y="47" width="27" height="8" rx="2"></rect></g><g fill="#F3C64B"><rect x="77" y="52" width="4" height="48"></rect><rect x="83" y="52" width="2" height="48"></rect><rect x="87" y="52" width="3" height="48"></rect><rect x="92" y="52" width="2" height="48"></rect><rect x="96" y="52" width="4" height="48"></rect><rect x="101" y="52" width="1" height="48"></rect></g><g fill="#F4F1EA"><circle cx="83.75" cy="46" r="7"></circle><circle cx="95.25" cy="45" r="7"></circle><rect x="76" y="47" width="27" height="8" rx="2"></rect></g><path d="M97 64h3a6 6 0 0 1 6 6v12a6 6 0 0 1-6 6h-3" fill="none" stroke="#16171A" stroke-width="8"></path><path d="M97 64h3a6 6 0 0 1 6 6v12a6 6 0 0 1-6 6h-3" fill="none" stroke="#F3C64B" stroke-width="4"></path><circle cx="96" cy="30" r="17" fill="#16171A"></circle><circle cx="96" cy="30" r="12" fill="#F4F1EA"></circle><path d="M96 24.0v12.0M90.0 30h12.0" stroke="#16171A" stroke-width="3" stroke-linecap="round"></path></svg>
+    <div class="brand">
+      <h1 class="wordmark">barcode<span>tab</span></h1>
+      <p class="tagline">Put it on my tab.</p>
+    </div>
+    <label class="visually-hidden" for="modeSelect">Mode</label>
+    <select id="modeSelect" class="mode-select">
+      <option value="list">List</option>
+      <option value="movies">Movies</option>
+      <option value="books">Books</option>
+      <option value="count">Count</option>
+    </select>
+  </header>
+
+  <div id="storageWarn" class="banner warn hidden"><p>This browser isn't saving data here, so your tab will be lost on reload. Export before you leave.</p></div>
+  <div id="homeTip" class="banner hidden"><p>Tip: <b>Share → Add to Home Screen</b>. Safari can clear a site's saved data after a week of no use; home-screen apps keep theirs.</p><button id="homeTipClose" aria-label="Dismiss tip">OK</button></div>
+
+  <div class="cam" id="cam">
+    <video id="video" playsinline muted autoplay></video>
+    <canvas class="overlay" id="overlay" aria-hidden="true"></canvas>
+    <div class="guide"></div>
+    <div class="zoombar hidden" id="zoomBar" role="group" aria-label="Zoom"></div>
+    <div class="seen hidden" id="seen" aria-live="polite"></div>
+    <div class="runbadge hidden" id="runBadge" role="img" aria-label="Running tab on" title="Running tab on">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3v5h5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 21v-5h-5"/></svg>
+    </div>
+    <div class="signal" id="signal" aria-hidden="true"><span class="ic"></span><span class="tx"></span></div>
+    <button id="torchBtn" class="torch hidden" aria-pressed="false">Light</button>
+    <div class="cam-msg" id="camMsg">
+      <button class="btn primary" id="startBtn">Start camera</button>
+    </div>
+  </div>
+
+  <div class="row">
+    <button id="captureBtn" class="btn primary grow" disabled>Capture</button>
+    <label class="btn">Photo<input id="photoInput" type="file" accept="image/*"></label>
+  </div>
+  <p class="hint" id="hint">Hold about 6–8 in away · use Light in dim rooms</p>
+  <p class="diag" id="diag" aria-live="off"></p>
+  <div class="strip hidden" id="strip"><p class="lbl">Just added · tap to see it bigger</p><div class="row-scroll" id="stripRow"></div></div>
+
+  <div class="panel" id="panel">
+    <p class="status" id="status">Loading the barcode reader…</p>
+    <div id="cands"></div>
+  </div>
+
+  <form class="manual" id="manualForm" autocomplete="off">
+    <label class="visually-hidden" for="manualInput">Type a code</label>
+    <input id="manualInput" inputmode="numeric" placeholder="Type a code">
+    <button class="btn" type="submit">Add</button>
+  </form>
+
+  <div class="tab-head">
+    <h2>Your tab <span class="muted" id="count" style="font-weight:500;font-size:14px"></span></h2>
+    <span class="pill hidden" id="unexported"></span>
+  </div>
+  <p class="mode-help" id="modeHelp"></p>
+  <ul class="tab" id="list"></ul>
+
+  <div class="exports">
+    <button class="btn sm" id="copyBtn">Copy</button>
+    <button class="btn sm" id="shareBtn">Share</button>
+    <button class="btn sm" id="csvBtn">CSV</button>
+  </div>
+  <textarea id="copyFallback" class="fallback hidden" readonly aria-label="Your codes, to copy"></textarea>
+  <button id="clearBtn" class="btn sm clear">Clear tab</button>
+
+  <footer>
+    <div class="set"><label for="themeSelect">Appearance</label>
+      <select id="themeSelect"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select></div>
+    <div class="set hidden" id="cameraRow"><label for="cameraSelect">Camera</label><select id="cameraSelect"></select></div>
+    <div class="set"><label for="typesSelect">Barcode types</label>
+      <select id="typesSelect"><option value="product">Product codes (UPC/EAN)</option><option value="all">All types</option></select></div>
+    <div class="set"><label for="speedSelect">Scan speed</label>
+      <select id="speedSelect"><option value="saver">Battery saver (5/s)</option><option value="balanced">Balanced (15/s)</option><option value="fast">Fast (30/s)</option></select></div>
+    <div class="set"><label for="resolutionSelect">Camera resolution</label>
+      <select id="resolutionSelect"><option value="high">High (4K)</option><option value="standard">Standard (1080p)</option></select></div>
+    <p class="fine">Higher resolution and faster scan speeds read barcodes more easily but use more battery and can warm the phone.</p>
+    <div class="set"><label for="autoAddToggle">Running tab (experimental)<br><span class="fine">Checkout mode: each barcode goes on your tab once it reads cleanly twice in a row, no tap needed. Slide, beep, next.</span></label><input type="checkbox" id="autoAddToggle"></div>
+    <div class="set"><label for="beepToggle">Beep on scan<br><span class="fine">iPhone mutes the beep when your phone is on silent.</span></label><input type="checkbox" id="beepToggle"></div>
+    <p class="fine">Your tab stays in this browser. Snapshots of each scan stay here too. Nothing is uploaded; look-up links open a search only when you tap them.</p>
+    <p class="fine credit">Made by <a href="https://github.com/TheGabeCodes/barcode-tab" target="_blank" rel="noopener noreferrer">TheGabeCodes</a> + <span role="img" aria-label="robot">🤖</span></p>
+  </footer>
+</main>
+
+<div id="viewer" class="viewer hidden" role="dialog" aria-modal="true" aria-label="Snapshot"><img id="viewerImg" alt="Close-up of the barcode"><img id="viewerWide" alt="The camera's full view"><p id="viewerCode"></p><p class="fine">Tap anywhere to close</p></div>
+<div id="toast" class="toast hidden" role="status"><span id="toastMsg"></span><button id="toastAction" class="hidden"></button></div>
+
+<script type="module">
+import { readBarcodes, prepareZXingModule } from "./vendor/zxing/reader/index.js";
+
+/* ---------------- constants ---------------- */
+const KEY = "barcodetab.v1";
+const PRODUCT = ["UPC-A", "UPC-E", "EAN-13", "EAN-8"];
+const MODES = {
+  list:   { label: "List",   help: "Scan, then copy or export the list." },
+  movies: { label: "Movies", help: "For blu-ray.com: Copy, then on your collection page find the Import link (easy to miss), paste, check the preview, Finalize. 4K and Blu-ray can be mixed." },
+  books:  { label: "Books",  help: "ISBNs only (978/979…). Anything else is flagged." },
+  count:  { label: "Count",  help: "Scanning a code again adds one. CSV and Copy include quantities." },
+};
+const $ = (id) => document.getElementById(id);
+
+/* ---------------- state + storage ---------------- */
+let state = { items: [], mode: "list", theme: "auto", types: "product", beep: true, homeTipDismissed: false, camera: null, zoomChoice: null, speed: "balanced", autoAdd: false, resolution: "high" };
+let storageOK = true;
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (s && typeof s === "object") state = { ...state, ...s, items: Array.isArray(s.items) ? s.items : [] };
+    localStorage.setItem(KEY + ".probe", "1"); localStorage.removeItem(KEY + ".probe");
+  } catch (e) { storageOK = false; }
+  const urlMode = new URLSearchParams(location.search).get("mode");
+  if (urlMode && MODES[urlMode]) state.mode = urlMode;
+  if (!MODES[state.mode]) state.mode = "list";
+}
+function save() {
+  if (!storageOK) return;
+  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  catch (e) { storageOK = false; $("storageWarn").classList.remove("hidden"); }
+}
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+/* ---------------- codes ---------------- */
+function gtinValid(code) {
+  if (!/^\d+$/.test(code) || ![8, 12, 13, 14].includes(code.length)) return false;
+  const d = code.split("").map(Number); const check = d.pop(); let sum = 0;
+  d.reverse().forEach((n, i) => { sum += n * (i % 2 === 0 ? 3 : 1); });
+  return (10 - (sum % 10)) % 10 === check;
+}
+function upcEtoA(e) {
+  if (!/^[01]\d{7}$/.test(e)) return e;
+  const ns = e[0], d = e.slice(1, 7), chk = e[7], last = +d[5]; let body;
+  if (last <= 2) body = d[0] + d[1] + d[5] + "0000" + d[2] + d[3] + d[4];
+  else if (last === 3) body = d[0] + d[1] + d[2] + "00000" + d[3] + d[4];
+  else if (last === 4) body = d[0] + d[1] + d[2] + d[3] + "00000" + d[4];
+  else body = d.slice(0, 5) + "0000" + d[5];
+  return ns + body + chk;
+}
+// Decoder results → what goes on the tab. US UPC-A comes back as 13-digit EAN-13 with a leading 0.
+function fromDecoder(r) {
+  if (PRODUCT.includes(r.format)) {
+    let c = r.text.replace(/\D/g, "");
+    if (r.format === "UPC-E") c = upcEtoA(c);
+    if (c.length === 13 && c.startsWith("0")) c = c.slice(1);
+    return { code: c, fmt: c.length === 12 ? "UPC-A" : r.format };
+  }
+  return { code: r.text.trim(), fmt: r.format };
+}
+function fromTyped(raw) {
+  const t = raw.trim();
+  if (/^[\d\s-]+$/.test(t)) {
+    let c = t.replace(/\D/g, "");
+    if (c.length === 13 && c.startsWith("0")) c = c.slice(1);
+    const fmt = c.length === 12 ? "UPC-A" : c.length === 13 ? "EAN-13" : c.length === 8 ? "EAN-8" : "typed";
+    return { code: c, fmt };
+  }
+  return { code: t, fmt: "typed" };
+}
+const isISBN = (c) => /^97[89]\d{10}$/.test(c);
+function check(code, fmt) {
+  const numeric = /^\d+$/.test(code);
+  if (state.mode === "books" && !isISBN(code)) return { cls: "bad", text: "Not an ISBN (books start 978 or 979)" };
+  if (numeric && [8, 12, 13].includes(code.length)) {
+    if (!gtinValid(code)) return { cls: "bad", text: "Check digit doesn't match; probably misread" };
+    return { cls: "ok", text: (isISBN(code) ? "ISBN" : code.length === 12 ? "UPC-A" : code.length === 13 ? "EAN-13" : "EAN-8") + ", check digit OK" };
+  }
+  if (numeric && fmt === "typed") return { cls: "bad", text: `${code.length} digits; product codes have 8, 12 or 13` };
+  return { cls: "muted", text: fmt === "typed" ? "Typed" : fmt };
+}
+const findItem = (code) => state.items.find((i) => i.code === code);
+
+/* ---------------- add / remove ---------------- */
+function addCode(code, fmt, { quiet = false, thumb = null } = {}) {
+  const existing = findItem(code);
+  if (existing) {
+    if (state.mode === "count") {
+      existing.qty = (existing.qty || 1) + 1; existing.exported = false; existing.ts = Date.now();
+      save(); render(); feedback("add"); signal("add", `× ${existing.qty}`);
+      toast(`${code} × ${existing.qty}`, "Undo", () => { existing.qty -= 1; save(); render(); });
+      return true;
+    }
+    feedback("dup"); signal("dup", "already");
+    const msg = `Already on your tab · added ${clock(existing.firstTs || existing.ts)}`;
+    toast(msg, null, null, "dup"); setStatus(`${code} is already on your tab (added ${clock(existing.firstTs || existing.ts)}).`);
+    return false;
+  }
+  const now = Date.now();
+  const item = { id: newId(), code, fmt, qty: 1, ts: now, firstTs: now, exported: false };
+  state.items.unshift(item); save(); render(); feedback("add");
+  if (thumb) keepThumb(item.id, thumb); signal("add", `#${state.items.length}`);
+  if (!quiet) toast(`Added ${code} · #${state.items.length}`, "Undo", () => { state.items = state.items.filter((i) => i.id !== item.id); save(); render(); });
+  return true;
+}
+const clock = (ts) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+function removeItem(id) {
+  const idx = state.items.findIndex((i) => i.id === id); if (idx < 0) return;
+  const [gone] = state.items.splice(idx, 1); save(); render();
+  toast(`Removed ${gone.code}`, "Undo", () => { state.items.splice(Math.min(idx, state.items.length), 0, gone); save(); render(); });
+}
+
+/* ---------------- snapshots ----------------
+   Each added code keeps two pictures from that moment: a sharp close-up of the barcode (to compare the printed
+   digits with the code) and a wider view (to see which case it was). The close-up is the thumbnail. Pictures live in IndexedDB (localStorage is too small), keyed by the item's id,
+   (the wide view as id + ":wide"), so editing a code keeps its pictures and Undo brings them back. Pictures whose item is gone are cleaned up the
+   next time the app opens, which leaves time for Undo. If IndexedDB isn't available, there are simply no pictures. */
+const CLOSE_MAX = 1000, WIDE_MAX = 1024;
+const thumbURL = new Map(), wideURL = new Map();
+let thumbDB = null;
+function openThumbDB() {
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open("barcodetab-thumbs", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("thumbs");
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (e) { resolve(null); }
+  });
+}
+function idb(mode, fn) {
+  return new Promise((resolve) => {
+    if (!thumbDB) return resolve(null);
+    try {
+      const tx = thumbDB.transaction("thumbs", mode), st = tx.objectStore("thumbs"), req = fn(st);
+      tx.oncomplete = () => resolve(req ? req.result : true); tx.onerror = tx.onabort = () => resolve(null);
+    } catch (e) { resolve(null); }
+  });
+}
+async function initThumbs() {
+  thumbDB = await openThumbDB(); if (!thumbDB) return;
+  const keys = (await idb("readonly", (st) => st.getAllKeys())) || [];
+  const live = new Set(state.items.map((i) => i.id));
+  for (const k of keys) {
+    const wide = String(k).endsWith(":wide"), id = wide ? String(k).slice(0, -5) : k;
+    if (!live.has(id)) { idb("readwrite", (st) => st.delete(k)); continue; }
+    const blob = await idb("readonly", (st) => st.get(k));
+    if (blob instanceof Blob) (wide ? wideURL : thumbURL).set(id, URL.createObjectURL(blob));
+  }
+  render();
+}
+// src: "video" for the live camera, or { canvas, quad } for a photo. Returns { close, wide } canvases.
+function scaled(source, x, y, w, h, max) {
+  const k = Math.min(1, max / Math.max(w, h)), c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  c.getContext("2d").drawImage(source, x, y, w, h, 0, 0, c.width, c.height);
+  return c;
+}
+function snapshot(src) {
+  if (src === "video") {
+    if (!video.videoWidth) return null;
+    const r = boxRegion(0.04); // the on-screen box, at full camera resolution
+    return { close: scaled(video, r.x, r.y, r.w, r.h, CLOSE_MAX), wide: scaled(video, 0, 0, video.videoWidth, video.videoHeight, WIDE_MAX) };
+  }
+  if (src && src.canvas) {
+    const cv = src.canvas, b = bbox(src.quad);
+    const cw = Math.max(b.w, b.h) * 1.5, ch = cw / 1.5, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    const x = Math.max(0, cx - cw / 2), y = Math.max(0, cy - ch / 2);
+    const w = Math.min(cv.width - x, cw), h = Math.min(cv.height - y, ch);
+    if (w < 2 || h < 2) return null;
+    return { close: scaled(cv, x, y, w, h, CLOSE_MAX), wide: scaled(cv, 0, 0, cv.width, cv.height, WIDE_MAX) };
+  }
+  return null;
+}
+function keepThumb(id, src) {
+  const shots = snapshot(src); if (!shots) return;
+  const store = (canvas, key, map) => canvas.toBlob((blob) => {
+    if (!blob) return;
+    map.set(id, URL.createObjectURL(blob));
+    idb("readwrite", (st) => st.put(blob, key));
+    render();
+  }, "image/jpeg", 0.8);
+  store(shots.close, id, thumbURL); store(shots.wide, id + ":wide", wideURL);
+}
+function openViewer(it) {
+  const url = thumbURL.get(it.id); if (!url) return;
+  $("viewerImg").src = url;
+  const wide = wideURL.get(it.id); $("viewerWide").classList.toggle("hidden", !wide); if (wide) $("viewerWide").src = wide;
+  const n = state.items.length - state.items.indexOf(it);
+  $("viewerCode").textContent = `#${n} · ${it.code} · ${clock(it.firstTs || it.ts)}`;
+  $("viewer").classList.remove("hidden");
+}
+$("viewer").onclick = () => $("viewer").classList.add("hidden");
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("viewer").classList.add("hidden"); });
+function renderStrip() {
+  const recent = state.items.filter((i) => thumbURL.has(i.id)).slice(0, 8);
+  const show = !!stream && recent.length > 0;
+  $("strip").classList.toggle("hidden", !show); if (!show) return;
+  const row = $("stripRow"); row.innerHTML = "";
+  for (const it of recent) {
+    const b = document.createElement("button"); const n = state.items.length - state.items.indexOf(it);
+    b.setAttribute("aria-label", `Snapshot of #${n}, ${it.code}`);
+    b.innerHTML = `<img alt="" src="${thumbURL.get(it.id)}"><span class="n">#${n}</span>`;
+    b.onclick = () => openViewer(it); row.appendChild(b);
+  }
+}
+
+/* ---------------- decoder ---------------- */
+let decoderReady = false;
+const readerOpts = (thorough) => ({
+  ...(state.types === "all" ? {} : { formats: PRODUCT }),
+  tryHarder: thorough, tryRotate: thorough, tryInvert: false, maxNumberOfSymbols: thorough ? 8 : 1,
+});
+async function initDecoder() {
+  try {
+    await prepareZXingModule({
+      overrides: { locateFile: (path, prefix) => path.endsWith(".wasm") ? new URL("./vendor/zxing/" + path, location.href).href : prefix + path },
+      fireImmediately: true,
+    });
+    decoderReady = true;
+    setStatus("Ready. Start the camera, use Photo, or type a code.");
+    updateCaptureBtn();
+  } catch (e) {
+    console.error(e); setStatus("The barcode reader didn't load. You can still type codes.");
+  }
+}
+const setStatus = (t) => { $("status").textContent = t; };
+
+/* ---------------- camera + live detection ---------------- */
+let stream = null, track = null, running = false, loopTimer = null;
+let seen = null; // { code, fmt, at, quad: [[x,y]×4] in element pixels }
+const video = $("video"), overlay = $("overlay"), octx = overlay.getContext("2d");
+const small = document.createElement("canvas"), sctx = small.getContext("2d", { willReadFrequently: true });
+const full = document.createElement("canvas"), fctx = full.getContext("2d", { willReadFrequently: true });
+const SPEEDS = { saver: 5, balanced: 15, fast: 30 }; // checks per second, at most
+const minGapMs = () => 1000 / (SPEEDS[state.speed] || SPEEDS.balanced);
+const stats = { ms: [], starts: [] };
+
+async function openStream(deviceId) {
+  // Camera resolution setting: High asks for 4K, Standard for 1080p. The phone gives what it can.
+  const size = state.resolution === "standard" ? { width: { ideal: 1920 }, height: { ideal: 1080 } } : { width: { ideal: 3840 }, height: { ideal: 2160 } };
+  const want = deviceId ? { deviceId: { exact: deviceId }, ...size } : { facingMode: { ideal: "environment" }, ...size };
+  try { return await navigator.mediaDevices.getUserMedia({ audio: false, video: want }); }
+  catch (e) {
+    if (e && e.name === "NotAllowedError") throw e;
+    return await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" } } });
+  }
+}
+async function startCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    $("camMsg").innerHTML = "<div>This browser can't use the camera here.<br>Use <b>Photo</b> instead.</div>"; return;
+  }
+  try {
+    stream = await openStream(state.camera || null);
+    video.srcObject = stream; await video.play().catch(() => {});
+    track = stream.getVideoTracks()[0];
+    $("camMsg").classList.add("hidden");
+    await setupTrackControls();
+    await listCameras();
+    running = true; scheduleCheck(0); renderStrip();
+    if (decoderReady) setStatus(state.autoAdd ? "Camera on. Running tab: slide a barcode into the box." : "Camera on. Point at a barcode, then Capture.");
+    updateCaptureBtn(); updateWakeLock();
+  } catch (e) {
+    console.error(e);
+    const why = e && e.name === "NotAllowedError" ? "Camera permission was denied." : "Couldn't open the camera.";
+    $("camMsg").innerHTML = `<div>${why}<br>Use <b>Photo</b> instead, or allow camera access in Safari settings and reload.</div>`;
+  }
+}
+function stopCamera(showResume = true) {
+  running = false; clearTimeout(loopTimer); setTimeout(renderStrip, 0);
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null; track = null; setSeen(null); updateWakeLock();
+  $("torchBtn").classList.add("hidden"); $("torchBtn").setAttribute("aria-pressed", "false");
+  $("zoomBar").classList.add("hidden");
+  if (showResume) {
+    const msg = $("camMsg"); msg.classList.remove("hidden");
+    msg.innerHTML = '<button class="btn primary" id="resumeBtn">Resume camera</button>';
+    $("resumeBtn").onclick = startCamera;
+  }
+  updateCaptureBtn();
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden && stream) stopCamera(); });
+
+// Light and zoom buttons appear only when the camera reports it supports them.
+async function setupTrackControls() {
+  let caps = {};
+  try { caps = track.getCapabilities?.() || {}; } catch (e) {}
+  $("torchBtn").classList.toggle("hidden", !caps.torch);
+  try {
+    if (Array.isArray(caps.focusMode) && caps.focusMode.includes("continuous"))
+      await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
+  } catch (e) {}
+  const bar = $("zoomBar"); bar.innerHTML = "";
+  const z = caps.zoom;
+  if (z && typeof z.max === "number" && z.max > z.min) {
+    // Offer 0.5×/1×/2×/3× where the camera supports them (its lowest zoom is used if it isn't one of those).
+    const levels = [...new Set([0.5, 1, 2, 3, z.min])].filter((v) => v >= z.min && v <= z.max).sort((a, b) => a - b);
+    if (levels.length > 1) {
+      for (const v of levels) {
+        const b = document.createElement("button"); b.className = "zoom"; b.textContent = `${+v.toFixed(1)}×`;
+        b.onclick = () => setZoom(v); b.dataset.v = v; bar.appendChild(b);
+      }
+      bar.classList.remove("hidden");
+      // Start at 1× (the main lens) unless you picked another zoom; the lowest zoom is often the ultra-wide.
+      const picked = state.zoomChoice;
+      const want = picked && picked >= z.min && picked <= z.max ? picked : (1 >= z.min && 1 <= z.max ? 1 : z.min);
+      await setZoom(want, true);
+    } else bar.classList.add("hidden");
+  } else bar.classList.add("hidden");
+  diag.caps = caps; renderDiag();
+}
+async function setZoom(v, quiet) {
+  try {
+    await track.applyConstraints({ advanced: [{ zoom: v }] });
+    if (!quiet) { state.zoomChoice = v; save(); } // remember only zooms you tap
+    $("zoomBar").querySelectorAll(".zoom").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.v === v)));
+  } catch (e) { if (!quiet) toast("Zoom isn't available."); }
+  renderDiag();
+}
+
+// Camera picker: only shown when Safari lists more than one camera.
+async function listCameras() {
+  try {
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+    const row = $("cameraRow"), sel = $("cameraSelect");
+    if (cams.length < 2) { row.classList.add("hidden"); return; }
+    const current = track?.getSettings?.().deviceId;
+    sel.innerHTML = "";
+    cams.forEach((c, i) => {
+      const o = document.createElement("option"); o.value = c.deviceId; o.textContent = c.label || `Camera ${i + 1}`;
+      if (c.deviceId === current) o.selected = true; sel.appendChild(o);
+    });
+    row.classList.remove("hidden");
+  } catch (e) {}
+}
+$("cameraSelect").onchange = async (e) => {
+  state.camera = e.target.value; state.zoomChoice = null; save();
+  stopCamera(false); await startCamera();
+};
+
+// The part of the camera frame behind the on-screen box (plus a margin), in video pixels.
+// The video is shown with object-fit: cover, so the visible area is a centered crop of the frame.
+function mapping() {
+  const vw = video.videoWidth, vh = video.videoHeight, el = video.getBoundingClientRect();
+  const s = Math.max(el.width / vw, el.height / vh);
+  return { vw, vh, el, s, offX: (el.width - vw * s) / 2, offY: (el.height - vh * s) / 2 };
+}
+function boxRegion(margin = 0.12) {
+  const { vw, vh, el, s, offX, offY } = mapping();
+  const gx0 = el.width * (0.09 - margin), gx1 = el.width * (0.91 + margin);
+  const gy0 = el.height * (0.31 - margin), gy1 = el.height * (0.69 + margin);
+  const x0 = Math.max(0, (gx0 - offX) / s), x1 = Math.min(vw, (gx1 - offX) / s);
+  const y0 = Math.max(0, (gy0 - offY) / s), y1 = Math.min(vh, (gy1 - offY) / s);
+  return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
+}
+// Linear barcodes are often reported as a thin line across the bars; widen those into a box so they're visible.
+function corners(p) {
+  const q = [p.topLeft, p.topRight, p.bottomRight, p.bottomLeft].map((pt) => ({ x: pt.x, y: pt.y }));
+  const w = Math.hypot(q[1].x - q[0].x, q[1].y - q[0].y), h = Math.hypot(q[3].x - q[0].x, q[3].y - q[0].y);
+  if (w > 0 && h < w * 0.2) {
+    const ux = (q[1].x - q[0].x) / w, uy = (q[1].y - q[0].y) / w, nx = -uy, ny = ux; // unit normal to the scan line
+    const cy = [(q[0].x + q[3].x) / 2, (q[0].y + q[3].y) / 2], cy2 = [(q[1].x + q[2].x) / 2, (q[1].y + q[2].y) / 2], d = w * 0.22;
+    return [[cy[0] - nx * d, cy[1] - ny * d], [cy2[0] - nx * d, cy2[1] - ny * d], [cy2[0] + nx * d, cy2[1] + ny * d], [cy[0] + nx * d, cy[1] + ny * d]].map(([x, y]) => ({ x, y }));
+  }
+  return q;
+}
+
+let tick = 0;
+function scheduleCheck(delay) { clearTimeout(loopTimer); if (running) loopTimer = setTimeout(checkOnce, delay); }
+// Checks run back to back: the next starts as soon as one finishes, but no sooner than the Scan speed setting allows.
+async function checkOnce() {
+  if (!running) return;
+  const start = performance.now();
+  if (decoderReady && video.videoWidth) {
+    try {
+      const r0 = boxRegion(), scale = Math.min(1, 1600 / r0.w);
+      small.width = Math.round(r0.w * scale); small.height = Math.round(r0.h * scale);
+      sctx.drawImage(video, r0.x, r0.y, r0.w, r0.h, 0, 0, small.width, small.height);
+      tick++;
+      const opts = readerOpts(tick % 3 === 0);                // every 3rd check: thorough mode
+      if (tick % 4 === 2) opts.binarizer = "FixedThreshold";   // every 4th: the fixed mid-gray threshold
+      const t0 = performance.now();
+      const res = await readBarcodes(sctx.getImageData(0, 0, small.width, small.height), opts);
+      stats.ms.push(performance.now() - t0); stats.starts.push(start);
+      const r = res.find((x) => x.isValid !== false && x.text);
+      if (r) {
+        const { s, offX, offY } = mapping();
+        const quad = corners(r.position).map((pt) => [(r0.x + pt.x / scale) * s + offX, (r0.y + pt.y / scale) * s + offY]);
+        const hit = { ...fromDecoder(r), at: Date.now(), quad };
+        if (confirmRead(hit)) { setSeen(hit); autoAddCheck(hit); }
+      } else {
+        if (seen && Date.now() - seen.at > 1200) setSeen(null);
+      }
+    } catch (e) { /* keep going */ }
+    trimStats(); renderDiag();
+  }
+  scheduleCheck(Math.max(0, minGapMs() - (performance.now() - start)));
+}
+/* Two good reads in a row: a live code only counts (green outline, Capture, running tab) once the same code
+   has read twice with no different code read in between, within CONFIRM_WINDOW_MS. A misread can pass the
+   check digit (two wrong digits can cancel out), but it almost never repeats exactly, so this filters it.
+   Checks that miss don't break the streak (some checks deliberately use slower or different reading methods
+   and can miss a barcode the others read fine). */
+const CONFIRM_READS = 2, CONFIRM_WINDOW_MS = 600;
+let streak = { code: null, at: 0, n: 0 };
+function confirmRead(hit) {
+  const now = Date.now();
+  if (hit.code === streak.code && now - streak.at <= CONFIRM_WINDOW_MS) streak.n++;
+  else streak = { code: hit.code, at: now, n: 1 };
+  streak.at = now;
+  return streak.n >= CONFIRM_READS;
+}
+/* Running tab (auto-add): a confirmed code is added right away, if its check digit is valid.
+   It isn't added again until it has been out of view for AUTO_GONE_MS, so a disc left under the camera
+   doesn't keep adding itself (which matters most in Count mode). */
+const AUTO_GONE_MS = 1000;
+let inView = { code: null, at: 0 };
+function autoAddCheck(hit) {
+  const now = Date.now();
+  if (hit.code === inView.code && now - inView.at < AUTO_GONE_MS) { inView.at = now; return; }
+  if (!state.autoAdd) return;
+  if (check(hit.code, hit.fmt).cls === "bad") return;
+  inView = { code: hit.code, at: now };
+  addCode(hit.code, hit.fmt, { thumb: "video" });
+  if (findItem(hit.code)) setStatus(`Added ${hit.code}. Ready for the next one.`);
+}
+
+/* Keep the screen on while the running tab is scanning (Screen Wake Lock, where the browser supports it). */
+let wakeLock = null;
+async function updateWakeLock() {
+  const want = state.autoAdd && !!stream && !document.hidden;
+  try {
+    if (want && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => { wakeLock = null; renderDiag(); }); }
+    else if (!want && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) { wakeLock = null; }
+  renderDiag();
+}
+document.addEventListener("visibilitychange", updateWakeLock);
+
+function updateRunChip() {
+  $("runBadge").classList.toggle("hidden", !state.autoAdd);
+}
+// Visual confirmation on the camera view, matching the beeps: green ✓ #N for an add, gold ↺ for a repeat.
+function signal(kind, text) {
+  const cam = $("cam"), el = $("signal");
+  cam.classList.remove("pulse-add", "pulse-dup"); el.classList.remove("show", "add", "dup");
+  void cam.offsetWidth; // restart the animations
+  cam.classList.add(kind === "dup" ? "pulse-dup" : "pulse-add");
+  el.classList.add(kind === "dup" ? "dup" : "add", "show");
+  el.querySelector(".ic").textContent = kind === "dup" ? "↺" : "✓";
+  el.querySelector(".tx").textContent = text;
+}
+function trimStats() {
+  const cutoff = performance.now() - 2000;
+  while (stats.starts.length && stats.starts[0] < cutoff) { stats.starts.shift(); stats.ms.shift(); }
+}
+function setSeen(s) {
+  seen = s;
+  $("cam").classList.toggle("detected", !!s);
+  const el = $("seen");
+  if (s) { el.textContent = s.code; el.classList.remove("hidden"); } else el.classList.add("hidden");
+  drawLiveOutline();
+  updateCaptureBtn();
+}
+// Outlines are drawn as rounded rectangles around the barcode, matching the on-screen box.
+function bbox(points, pad = 0) {
+  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+  const x = Math.min(...xs) - pad, y = Math.min(...ys) - pad;
+  return { x, y, w: Math.max(...xs) + pad - x, h: Math.max(...ys) + pad - y };
+}
+function roundRectPath(c, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+}
+function drawLiveOutline() {
+  const r = overlay.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  overlay.width = Math.round(r.width * dpr); overlay.height = Math.round(r.height * dpr);
+  octx.setTransform(dpr, 0, 0, dpr, 0, 0); octx.clearRect(0, 0, r.width, r.height);
+  if (!seen || !seen.quad) return;
+  const b = bbox(seen.quad, 6);
+  roundRectPath(octx, b.x, b.y, b.w, b.h, 10); // same corner radius as the on-screen box
+  octx.lineWidth = 3; octx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--detect").trim() || "#5BCB95";
+  octx.fillStyle = "rgba(91, 203, 149, 0.18)"; octx.fill(); octx.stroke();
+}
+function updateCaptureBtn() {
+  const b = $("captureBtn");
+  b.disabled = !(stream && decoderReady);
+  b.textContent = seen ? `Capture ${seen.code.length > 14 ? "code" : seen.code}` : "Capture";
+}
+
+/* ---------------- diagnostic line ---------------- */
+const diag = { caps: {} };
+function renderDiag() {
+  const el = $("diag");
+  if (!track) { el.textContent = ""; return; }
+  const st = track.getSettings?.() || {}, caps = diag.caps || {};
+  const parts = [];
+  parts.push(track.label || "Camera");
+  if (st.width && st.height) parts.push(`${st.width}×${st.height}`);
+  else if (video.videoWidth) parts.push(`${video.videoWidth}×${video.videoHeight}`);
+  parts.push(caps.zoom ? `zoom ${+caps.zoom.min.toFixed(1)}–${+caps.zoom.max.toFixed(1)}×${st.zoom ? ` (at ${+(+st.zoom).toFixed(1)}×)` : ""}` : "no zoom");
+  parts.push(caps.torch ? "light ✓" : "no light");
+  if (Array.isArray(caps.focusMode)) parts.push(`focus: ${caps.focusMode.join("/")}`);
+  if (state.autoAdd) parts.push(wakeLock ? "running tab · screen kept on" : "running tab · screen may sleep");
+  if (stats.ms.length) {
+    const avg = stats.ms.reduce((a, b) => a + b, 0) / stats.ms.length;
+    const span = (performance.now() - stats.starts[0]) / 1000;
+    parts.push(`${Math.round(avg)} ms/check · ${(stats.starts.length / Math.max(span, 0.5)).toFixed(1)}/s`);
+  }
+  el.textContent = parts.join(" · ");
+}
+
+$("startBtn").onclick = () => { unlockAudio(); startCamera(); };
+$("torchBtn").onclick = async () => {
+  const on = $("torchBtn").getAttribute("aria-pressed") !== "true";
+  try { await track.applyConstraints({ advanced: [{ torch: on }] }); $("torchBtn").setAttribute("aria-pressed", String(on)); }
+  catch (e) { toast("Light isn't available."); }
+};
+
+/* ---------------- capture, photo, and choosing what to add ---------------- */
+$("captureBtn").onclick = async () => {
+  unlockAudio();
+  clearCands();
+  if (seen && Date.now() - seen.at < 1500) { offer([{ code: seen.code, fmt: seen.fmt }], { single: true, thumb: "video" }); return; }
+  // Nothing detected yet: a thorough read of the box area, then the whole frame.
+  if (!video.videoWidth) return;
+  const r0 = boxRegion();
+  full.width = Math.round(r0.w); full.height = Math.round(r0.h);
+  fctx.drawImage(video, r0.x, r0.y, r0.w, r0.h, 0, 0, full.width, full.height);
+  if (await decodeCanvas(full, { quietMiss: true, single: true })) return;
+  full.width = video.videoWidth; full.height = video.videoHeight; fctx.drawImage(video, 0, 0);
+  await decodeCanvas(full, { single: true });
+};
+// Photos are drawn to a canvas first (the browser applies the photo's rotation), then read.
+// The same canvas is shown back with numbered outlines, so anything without an outline was missed.
+$("photoInput").onchange = async () => {
+  unlockAudio();
+  const f = $("photoInput").files && $("photoInput").files[0]; $("photoInput").value = "";
+  if (!f) return;
+  clearCands(); setStatus("Reading…");
+  let img;
+  try { img = await loadImage(f); } catch (e) { setStatus("Couldn't open that photo."); return; }
+  const maxSide = 3200, k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(img.src);
+  await decodeCanvas(c, { showShot: true });
+};
+function loadImage(file) {
+  return new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = URL.createObjectURL(file); });
+}
+async function decodeCanvas(canvas, { quietMiss = false, single = false, showShot = false } = {}) {
+  if (!decoderReady) { setStatus("The barcode reader isn't loaded yet."); return false; }
+  setStatus("Reading…");
+  let res = [];
+  try {
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    res = await readBarcodes(ctx.getImageData(0, 0, canvas.width, canvas.height), readerOpts(true));
+  } catch (e) { setStatus("Couldn't read that image."); return false; }
+  const out = [], dup = new Set();
+  for (const r of res) if (r.isValid !== false && r.text) {
+    const c = fromDecoder(r); if (dup.has(c.code)) continue;
+    dup.add(c.code); out.push({ ...c, quad: corners(r.position).map((p) => [p.x, p.y]) });
+  }
+  if (!out.length) {
+    if (showShot) showShotPreview(canvas, []);
+    if (!quietMiss) setStatus(showShot ? "No barcodes found in this photo." : "No barcode found. Fill the box with the barcode, hold steady, and try again.");
+    return false;
+  }
+  offer(out, { single: single && out.length === 1, shot: showShot ? canvas : null, thumb: showShot ? null : "video" });
+  return true;
+}
+function clearCands() { $("cands").innerHTML = ""; }
+function showShotPreview(canvas, items) {
+  const wrap = document.createElement("div"); wrap.className = "shot";
+  const url = canvas.toDataURL("image/jpeg", 0.8);
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${canvas.width} ${canvas.height}`); svg.setAttribute("aria-hidden", "true");
+  const img = document.createElementNS(ns, "image"); img.setAttribute("href", url);
+  img.setAttribute("width", canvas.width); img.setAttribute("height", canvas.height); svg.appendChild(img);
+  const unit = Math.max(canvas.width, canvas.height) / 100; // scale strokes and labels to the photo
+  items.forEach((it, i) => {
+    const b = bbox(it.quad, unit * 0.8), box = document.createElementNS(ns, "rect");
+    box.setAttribute("x", b.x); box.setAttribute("y", b.y); box.setAttribute("width", b.w); box.setAttribute("height", b.h);
+    box.setAttribute("rx", unit * 1.6); box.setAttribute("ry", unit * 1.6);
+    box.setAttribute("class", `q ${it.tone}`); box.setAttribute("stroke-width", unit * 0.6);
+    svg.appendChild(box);
+    const [x, y] = it.quad.reduce((m, p) => [Math.min(m[0], p[0]), Math.min(m[1], p[1])], [Infinity, Infinity]);
+    const g = document.createElementNS(ns, "g"); g.setAttribute("transform", `translate(${x} ${Math.max(unit * 3, y - unit * 1.5)})`);
+    const circ = document.createElementNS(ns, "circle"); circ.setAttribute("r", unit * 2.6); circ.setAttribute("class", `n ${it.tone}`);
+    const t = document.createElementNS(ns, "text"); t.textContent = String(i + 1); t.setAttribute("font-size", unit * 3.2);
+    t.setAttribute("text-anchor", "middle"); t.setAttribute("dominant-baseline", "central");
+    g.append(circ, t); svg.appendChild(g);
+  });
+  wrap.appendChild(svg);
+  const cap = document.createElement("p"); cap.className = "shot-cap";
+  cap.textContent = items.length ? "Outlined barcodes were read. Anything without an outline was missed: retake it closer, or scan it on its own." : "Nothing was read in this photo.";
+  wrap.appendChild(cap);
+  $("cands").appendChild(wrap);
+}
+// Clean single codes go straight on the tab (with Undo). Anything questionable, and photos, show a list to confirm.
+// thumb: "video" to snapshot the live camera when a code is added; photos are cropped from the shot instead.
+function offer(list, { single = false, shot = null, title = null, thumb = null } = {}) {
+  const thumbFor = (it) => (shot && it.quad ? { canvas: shot, quad: it.quad } : thumb);
+  if (single && !shot) {
+    const { code, fmt } = list[0], c = check(code, fmt);
+    if (c.cls !== "bad") { if (addCode(code, fmt, { thumb: thumbFor(list[0]) })) setStatus(`Added ${code}. Ready for the next one.`); return; }
+  }
+  const items = list.map((it) => {
+    const c = check(it.code, it.fmt), dupe = !!findItem(it.code) && state.mode !== "count";
+    return { ...it, c, dupe, good: c.cls !== "bad" && !dupe, tone: c.cls === "bad" ? "flag" : dupe ? "dup" : "good" };
+  });
+  if (shot) showShotPreview(shot, items);
+  const good = items.filter((i) => i.good).length, bad = items.filter((i) => i.tone === "flag").length, dupes = items.filter((i) => i.tone === "dup").length;
+  const extras = [bad ? `${bad} need${bad === 1 ? "s" : ""} a look` : "", dupes ? `${dupes} already on your tab` : ""].filter(Boolean).join(" · ");
+  setStatus(title || `Found ${items.length} code${items.length === 1 ? "" : "s"}${extras ? ` · ${extras}` : ""}:`);
+  if (good > 1) {
+    const all = document.createElement("div"); all.className = "row";
+    all.innerHTML = `<button class="btn sm grow">Add all ${good} found</button>`;
+    all.firstChild.onclick = () => { $("cands").querySelectorAll('[data-good="1"] [data-act="keep"]').forEach((b) => b.click()); };
+    $("cands").appendChild(all);
+  }
+  items.forEach((it, i) => {
+    const el = document.createElement("div"); el.className = "cand"; el.dataset.good = it.good ? "1" : "0";
+    el.innerHTML = `${shot ? `<span class="num ${it.tone}">${i + 1}</span>` : ""}<div class="grow"><div class="code"></div><div class="note ${it.c.cls}"></div>${it.dupe ? `<div class="note muted">Already on your tab · added ${clock(findItem(it.code).firstTs || findItem(it.code).ts)}</div>` : ""}</div>
+      ${it.dupe ? "" : '<button class="btn sm primary" data-act="keep">Add</button>'}<button class="btn sm" data-act="skip">${it.dupe ? "OK" : "Skip"}</button>`;
+    el.querySelector(".code").textContent = it.code; el.querySelector(".note").textContent = it.c.text;
+    const done = (msg) => { el.remove(); if (!$("cands").querySelector(".cand")) { clearCands(); setStatus(msg); } };
+    el.querySelector('[data-act="keep"]')?.addEventListener("click", () => { addCode(it.code, it.fmt, { quiet: true, thumb: thumbFor(it) }); done("Added. Ready for the next one."); });
+    el.querySelector('[data-act="skip"]').onclick = () => done("Ready for the next one.");
+    $("cands").appendChild(el);
+  });
+}
+
+$("manualForm").onsubmit = (e) => {
+  e.preventDefault(); const v = $("manualInput").value; if (!v.trim()) return;
+  $("manualInput").value = ""; clearCands();
+  offer([fromTyped(v)], { title: "Typed:" });
+};
+
+/* ---------------- beep ---------------- */
+let actx = null;
+function unlockAudio() {
+  if (!state.beep) return;
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); } catch (e) {}
+}
+// "add": one high beep. "dup": two quick lower beeps, so you can tell them apart without looking.
+function feedback(kind = "add") {
+  if (!state.beep || !actx) return;
+  const tones = kind === "dup" ? [[880, 0], [880, 0.16]] : [[1760, 0]];
+  try {
+    for (const [freq, at] of tones) {
+      const t = actx.currentTime + at, o = actx.createOscillator(), g = actx.createGain();
+      o.type = "sine"; o.frequency.value = freq; g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.25, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+      o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.12);
+    }
+  } catch (e) {}
+}
+
+/* ---------------- look-up links ---------------- */
+// DuckDuckGo rather than Google: on iPhone, google.com links open the Google app if it's installed.
+function lookups(code) {
+  const q = encodeURIComponent(code), out = [["Search the web", `https://duckduckgo.com/?q=${q}`]];
+  if (isISBN(code)) out.push(["Open Library", `https://openlibrary.org/isbn/${q}`]);
+  return out;
+}
+
+/* ---------------- render ---------------- */
+let openId = null, editingId = null;
+const LINK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>';
+function render() {
+  $("modeSelect").value = state.mode; $("modeHelp").textContent = MODES[state.mode].help;
+  const total = state.items.length;
+  $("count").textContent = total ? `· ${total}` : "";
+  const un = state.items.filter((i) => !i.exported).length;
+  $("unexported").textContent = `${un} not exported yet`; $("unexported").classList.toggle("hidden", !un);
+  renderStrip();
+  const ul = $("list"); ul.innerHTML = "";
+  if (!total) { ul.innerHTML = '<li class="empty">Nothing on your tab yet.</li>'; return; }
+  for (const it of state.items) {
+    const li = document.createElement("li");
+    const row = document.createElement("div"); row.className = "item";
+    if (thumbURL.has(it.id)) {
+      const t = document.createElement("button"); t.className = "thumb"; t.setAttribute("aria-label", `Snapshot of ${it.code}`);
+      t.innerHTML = `<img alt="" src="${thumbURL.get(it.id)}">`; t.onclick = () => openViewer(it); row.appendChild(t);
+    }
+    const main = document.createElement("div"); main.className = "main";
+    if (editingId === it.id) {
+      const inp = document.createElement("input"); inp.className = "edit-input"; inp.value = it.code; inp.inputMode = "numeric";
+      inp.setAttribute("aria-label", "Edit code");
+      const commit = () => { const v = fromTyped(inp.value); if (v.code) { it.code = v.code; it.fmt = v.fmt; it.exported = false; } editingId = null; save(); render(); };
+      inp.onkeydown = (e) => { if (e.key === "Enter") commit(); if (e.key === "Escape") { editingId = null; render(); } };
+      inp.onblur = commit; main.appendChild(inp); setTimeout(() => inp.focus(), 0);
+    } else {
+      const b = document.createElement("button"); b.className = "code-btn"; b.textContent = it.code; b.title = "Tap to edit";
+      b.onclick = () => { editingId = it.id; render(); }; main.appendChild(b);
+      const c = check(it.code, it.fmt);
+      if (c.cls === "bad") { const f = document.createElement("div"); f.className = "flags bad"; f.textContent = c.text; main.appendChild(f); }
+    }
+    row.appendChild(main);
+    if (state.mode === "count") {
+      const q = document.createElement("div"); q.className = "qty";
+      q.innerHTML = `<button aria-label="One fewer">−</button><span>${it.qty || 1}</span><button aria-label="One more">+</button>`;
+      const [minus, , plus] = q.children;
+      minus.onclick = () => { if ((it.qty || 1) <= 1) { removeItem(it.id); return; } it.qty -= 1; it.exported = false; save(); render(); };
+      plus.onclick = () => { it.qty = (it.qty || 1) + 1; it.exported = false; save(); render(); };
+      row.appendChild(q);
+    }
+    const more = document.createElement("button"); more.className = "icon-btn"; more.innerHTML = LINK_ICON;
+    more.setAttribute("aria-label", `More for ${it.code}`); more.setAttribute("aria-expanded", String(openId === it.id));
+    more.onclick = () => { openId = openId === it.id ? null : it.id; render(); };
+    row.appendChild(more); li.appendChild(row);
+    if (openId === it.id) {
+      const a = document.createElement("div"); a.className = "actions";
+      a.innerHTML = '<span class="lbl">Look up (opens a new tab)</span>';
+      for (const [label, href] of lookups(it.code)) {
+        const l = document.createElement("a"); l.className = "btn sm"; l.href = href; l.target = "_blank"; l.rel = "noopener noreferrer"; l.textContent = label; a.appendChild(l);
+      }
+      const del = document.createElement("button"); del.className = "btn sm bad"; del.textContent = "Remove";
+      del.onclick = () => { openId = null; removeItem(it.id); }; a.appendChild(del);
+      li.appendChild(a);
+    }
+    $("list").appendChild(li);
+  }
+}
+
+/* ---------------- export ---------------- */
+const ordered = () => state.items.slice().reverse(); // scan order
+function asText() {
+  return state.mode === "count" ? ordered().map((i) => `${i.code},${i.qty || 1}`).join("\n") : ordered().map((i) => i.code).join("\n");
+}
+function csvCell(v) { const s = String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }
+function asCSV() {
+  const rows = [["code", "type", "quantity", "scanned_at"]].concat(ordered().map((i) => [i.code, i.fmt, i.qty || 1, new Date(i.ts).toISOString()]));
+  return rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+}
+function stamp() { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`; }
+function markExported() { state.items.forEach((i) => { i.exported = true; }); save(); render(); }
+function needItems() { if (!state.items.length) { toast("Your tab is empty."); return false; } return true; }
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+  try { const ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length); const ok = document.execCommand("copy"); ta.remove(); return ok; }
+  catch (e) { return false; }
+}
+$("copyBtn").onclick = async () => {
+  if (!needItems()) return; const text = asText();
+  if (await copyText(text)) { $("copyFallback").classList.add("hidden"); markExported(); toast(`Copied ${state.items.length} code${state.items.length === 1 ? "" : "s"}.`); }
+  else { const f = $("copyFallback"); f.value = text; f.classList.remove("hidden"); f.focus(); f.select(); toast("Couldn't copy automatically; select the text below."); }
+};
+if (!navigator.share) $("shareBtn").classList.add("hidden"), $("csvBtn").parentElement.style.gridTemplateColumns = "repeat(2, minmax(0, 1fr))";
+$("shareBtn").onclick = async () => {
+  if (!needItems()) return;
+  try { await navigator.share({ title: "Barcode Tab", text: asText() }); markExported(); }
+  catch (e) { if (e && e.name !== "AbortError") toast("Sharing didn't work here; try Copy."); }
+};
+$("csvBtn").onclick = () => {
+  if (!needItems()) return;
+  const blob = new Blob([asCSV()], { type: "text/csv;charset=utf-8" }), url = URL.createObjectURL(blob);
+  const a = document.createElement("a"); a.href = url; a.download = `barcode-tab-${stamp()}.csv`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000); markExported();
+};
+
+let clearTimer = null;
+$("clearBtn").onclick = () => {
+  const b = $("clearBtn"); if (!state.items.length) return;
+  if (!b.classList.contains("armed")) { b.classList.add("armed"); b.textContent = `Tap again to clear ${state.items.length}`; clearTimer = setTimeout(disarm, 4000); return; }
+  clearTimeout(clearTimer); const backup = state.items.slice(); state.items = []; save(); render(); disarm();
+  toast("Tab cleared.", "Undo", () => { state.items = backup; save(); render(); });
+};
+function disarm() { $("clearBtn").classList.remove("armed"); $("clearBtn").textContent = "Clear tab"; }
+
+/* ---------------- settings ---------------- */
+const mq = matchMedia("(prefers-color-scheme: light)");
+function applyTheme() {
+  const t = state.theme === "auto" ? (mq.matches ? "light" : "dark") : state.theme;
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name="theme-color"]').content = t === "light" ? "#F6F4EF" : "#1E2026";
+}
+mq.addEventListener?.("change", applyTheme);
+$("themeSelect").onchange = (e) => { state.theme = e.target.value; save(); applyTheme(); };
+$("typesSelect").onchange = (e) => { state.types = e.target.value; save(); $("manualInput").inputMode = state.types === "all" ? "text" : "numeric"; };
+$("resolutionSelect").onchange = async (e) => {
+  state.resolution = e.target.value; save();
+  if (stream) { stopCamera(false); await startCamera(); } // restart so the new resolution applies
+};
+$("autoAddToggle").onchange = (e) => { state.autoAdd = e.target.checked; save(); unlockAudio(); updateWakeLock(); updateRunChip(); };
+$("speedSelect").onchange = (e) => { state.speed = e.target.value; save(); stats.ms.length = 0; stats.starts.length = 0; };
+$("beepToggle").onchange = (e) => { state.beep = e.target.checked; save(); unlockAudio(); feedback(); };
+$("modeSelect").onchange = (e) => {
+  state.mode = e.target.value; save(); openId = null; render();
+  const u = new URL(location.href); u.searchParams.set("mode", state.mode); history.replaceState(null, "", u);
+};
+
+/* ---------------- toast ---------------- */
+let toastTimer = null;
+function toast(msg, label, action, variant) {
+  $("toast").classList.toggle("dup", variant === "dup");
+  $("toastMsg").textContent = msg; const b = $("toastAction");
+  if (label) { b.textContent = label; b.classList.remove("hidden"); b.onclick = () => { action(); $("toast").classList.add("hidden"); }; }
+  else b.classList.add("hidden");
+  $("toast").classList.remove("hidden"); clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").classList.add("hidden"), label ? 5000 : 2200);
+}
+
+/* ---------------- leaving, home screen, persistence ---------------- */
+window.addEventListener("beforeunload", (e) => { if (state.items.some((i) => !i.exported)) { e.preventDefault(); e.returnValue = ""; } });
+const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+const touch = matchMedia("(pointer: coarse)").matches;
+if (!standalone && touch && !state.homeTipDismissed) $("homeTip").classList.remove("hidden");
+$("homeTipClose").onclick = () => { state.homeTipDismissed = true; save(); $("homeTip").classList.add("hidden"); };
+try { navigator.storage?.persist?.(); } catch (e) {}
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
+
+/* ---------------- boot ---------------- */
+load();
+$("storageWarn").classList.toggle("hidden", storageOK);
+$("themeSelect").value = state.theme; $("typesSelect").value = state.types; $("beepToggle").checked = state.beep; $("autoAddToggle").checked = !!state.autoAdd; updateRunChip(); $("speedSelect").value = SPEEDS[state.speed] ? state.speed : "balanced"; $("resolutionSelect").value = state.resolution === "standard" ? "standard" : "high";
+applyTheme(); render(); initDecoder(); initThumbs();
+</script>
+</body>
+</html>
