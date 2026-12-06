@@ -145,6 +145,7 @@
   .item .main { flex: 1; min-width: 0; }
   .item .code-btn { font: 600 17px var(--mono); padding: 4px 0; text-align: left; overflow-wrap: anywhere; }
   .item .flags { font-size: 12px; }
+  .item .flags.warn { color: var(--accent-text); font-weight: 600; }
   .thumb { flex: none; width: 66px; height: 44px; border-radius: 8px; overflow: hidden; background: var(--bg); border: 1px solid var(--line); padding: 0; }
   .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .strip { margin: 6px 0 2px; }
@@ -363,9 +364,14 @@ function check(code, fmt) {
   return { cls: "muted", text: fmt === "typed" ? "Typed" : fmt };
 }
 const findItem = (code) => state.items.find((i) => i.code === code);
+// North American products almost always carry 12-digit UPCs. A 13-digit code (other than an ISBN) is either a real
+// import or a UPC whose left half was misread, which changes the leading digit; both bad codes that got through
+// in testing looked like this. These are double-checked harder and marked for a look.
+const suspicious = (code) => /^\d{13}$/.test(code) && !isISBN(code);
 
 /* ---------------- add / remove ---------------- */
 function addCode(code, fmt, { quiet = false, thumb = null } = {}) {
+  const flag = !!thumb && suspicious(code); // typed codes are taken as typed
   const existing = findItem(code);
   if (existing) {
     if (state.mode === "count") {
@@ -381,9 +387,10 @@ function addCode(code, fmt, { quiet = false, thumb = null } = {}) {
   }
   const now = Date.now();
   const item = { id: newId(), code, fmt, qty: 1, ts: now, firstTs: now, exported: false };
+  if (flag) item.flag = "check";
   state.items.unshift(item); save(); render(); feedback("add");
   if (thumb) keepThumb(item.id, thumb); signal("add", `#${state.items.length}`);
-  if (!quiet) toast(`Added ${code} · #${state.items.length}`, "Undo", () => { state.items = state.items.filter((i) => i.id !== item.id); save(); render(); });
+  if (!quiet) toast(flag ? `Added ${code} · #${state.items.length} · unusual code, check its close-up` : `Added ${code} · #${state.items.length}`, "Undo", () => { state.items = state.items.filter((i) => i.id !== item.id); save(); render(); });
   return true;
 }
 const clock = (ts) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -442,7 +449,7 @@ function scaled(source, x, y, w, h, max) {
 function snapshot(src) {
   if (src === "video") {
     if (!video.videoWidth) return null;
-    const r = boxRegion(0.04); // the on-screen box, at full camera resolution
+    const r = boxRegion(); // exactly the area the live reader reads (the box plus a margin), at full camera resolution
     return { close: scaled(video, r.x, r.y, r.w, r.h, CLOSE_MAX), wide: scaled(video, 0, 0, video.videoWidth, video.videoHeight, WIDE_MAX) };
   }
   if (src && src.canvas) {
@@ -456,7 +463,7 @@ function snapshot(src) {
   return null;
 }
 function keepThumb(id, src) {
-  const shots = snapshot(src); if (!shots) return;
+  const shots = src && src.close ? src : snapshot(src); if (!shots) return;
   const store = (canvas, key, map) => canvas.toBlob((blob) => {
     if (!blob) return;
     map.set(id, URL.createObjectURL(blob));
@@ -670,7 +677,7 @@ async function checkOnce() {
         const { s, offX, offY } = mapping();
         const quad = corners(r.position).map((pt) => [(r0.x + pt.x / scale) * s + offX, (r0.y + pt.y / scale) * s + offY]);
         const hit = { ...fromDecoder(r), at: Date.now(), quad };
-        if (confirmRead(hit)) { setSeen(hit); autoAddCheck(hit); }
+        if (confirmRead(hit)) { setSeen(hit); await autoAddCheck(hit); }
       } else {
         if (seen && Date.now() - seen.at > 1200) setSeen(null);
       }
@@ -693,19 +700,63 @@ function confirmRead(hit) {
   streak.at = now;
   return streak.n >= CONFIRM_READS;
 }
+/* Snapshot check: before a new live code is added, the close-up snapshot of that moment is read again with the
+   thorough reader (and, if that reads nothing, a second black-and-white method). The picture you see later is
+   then known to contain the code.
+   - Snapshot reads the same code: add it, with that snapshot.
+   - Snapshot reads a different code: the live reads were wrong; don't add. Scanning carries on.
+   - Snapshot reads nothing (blur, movement): try again on the next reads for up to VERIFY_WAIT_MS. After that a
+     normal code is added anyway (two matching live reads are decent evidence); a suspicious one is not.
+   In testing, the one bad code that passed two live reads read correctly from its own snapshot with every method. */
+const VERIFY_WAIT_MS = 1000;
+let pending = null, lastVerifyMs = null;
+async function verifySnapshot(code) {
+  const shots = snapshot("video"); if (!shots) return { result: "unread", shots: null };
+  const t0 = performance.now(), c = shots.close, img = c.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, c.width, c.height);
+  let codes = [];
+  for (const extra of [{}, { binarizer: "GlobalHistogram" }]) {
+    try {
+      const res = await readBarcodes(img, { ...readerOpts(true), ...extra });
+      codes = res.filter((r) => r.isValid !== false && r.text).map((r) => fromDecoder(r).code);
+    } catch (e) { codes = []; }
+    if (codes.length) break;
+  }
+  lastVerifyMs = Math.round(performance.now() - t0);
+  return { result: codes.includes(code) ? "ok" : codes.length ? "mismatch" : "unread", shots };
+}
+// Returns true if the code was added. deliberate: a Capture tap (no waiting; say what to do instead).
+async function addLiveCode(hit, { deliberate = false } = {}) {
+  const now = Date.now();
+  if (findItem(hit.code)) { pending = null; return addCode(hit.code, hit.fmt, { thumb: "video" }); } // repeats: no check needed
+  const { result, shots } = await verifySnapshot(hit.code);
+  const odd = suspicious(hit.code);
+  if (result === "ok") { pending = null; return addCode(hit.code, hit.fmt, { thumb: shots }); }
+  if (result === "mismatch") {
+    pending = null;
+    setStatus(deliberate ? "That read didn't check out. Hold steady and tap Capture again." : "Double-checking… (that read didn't check out)");
+    return false;
+  }
+  // Unread snapshot.
+  if (!pending || pending.code !== hit.code) pending = { code: hit.code, since: now };
+  if (!odd && (deliberate || now - pending.since >= VERIFY_WAIT_MS)) { pending = null; return addCode(hit.code, hit.fmt, { thumb: shots || "video" }); }
+  setStatus(deliberate ? "Couldn't double-check this unusual code. Hold steady and tap Capture again." : "Double-checking… hold steady");
+  return false;
+}
+
 /* Running tab (auto-add): a confirmed code is added right away, if its check digit is valid.
    It isn't added again until it has been out of view for AUTO_GONE_MS, so a disc left under the camera
    doesn't keep adding itself (which matters most in Count mode). */
 const AUTO_GONE_MS = 1000;
 let inView = { code: null, at: 0 };
-function autoAddCheck(hit) {
+async function autoAddCheck(hit) {
   const now = Date.now();
   if (hit.code === inView.code && now - inView.at < AUTO_GONE_MS) { inView.at = now; return; }
   if (!state.autoAdd) return;
   if (check(hit.code, hit.fmt).cls === "bad") return;
-  inView = { code: hit.code, at: now };
-  addCode(hit.code, hit.fmt, { thumb: "video" });
-  if (findItem(hit.code)) setStatus(`Added ${hit.code}. Ready for the next one.`);
+  const known = !!findItem(hit.code), added = await addLiveCode(hit);
+  if (!added && !known) return; // not added yet (double-checking); a repeat still counts as handled
+  inView = { code: hit.code, at: Date.now() };
+  if (added) setStatus(`Added ${hit.code}. Ready for the next one.`);
 }
 
 /* Keep the screen on while the running tab is scanning (Screen Wake Lock, where the browser supports it). */
@@ -785,6 +836,7 @@ function renderDiag() {
   parts.push(caps.zoom ? `zoom ${+caps.zoom.min.toFixed(1)}–${+caps.zoom.max.toFixed(1)}×${st.zoom ? ` (at ${+(+st.zoom).toFixed(1)}×)` : ""}` : "no zoom");
   parts.push(caps.torch ? "light ✓" : "no light");
   if (Array.isArray(caps.focusMode)) parts.push(`focus: ${caps.focusMode.join("/")}`);
+  if (lastVerifyMs !== null) parts.push(`check ${lastVerifyMs} ms`);
   if (state.autoAdd) parts.push(wakeLock ? "running tab · screen kept on" : "running tab · screen may sleep");
   if (stats.ms.length) {
     const avg = stats.ms.reduce((a, b) => a + b, 0) / stats.ms.length;
@@ -805,7 +857,12 @@ $("torchBtn").onclick = async () => {
 $("captureBtn").onclick = async () => {
   unlockAudio();
   clearCands();
-  if (seen && Date.now() - seen.at < 1500) { offer([{ code: seen.code, fmt: seen.fmt }], { single: true, thumb: "video" }); return; }
+  if (seen && Date.now() - seen.at < 1500) {
+    const hit = { code: seen.code, fmt: seen.fmt };
+    if (check(hit.code, hit.fmt).cls === "bad") { offer([hit], { single: true }); return; }
+    if (await addLiveCode(hit, { deliberate: true }) && findItem(hit.code)) setStatus(`Added ${hit.code}. Ready for the next one.`);
+    return;
+  }
   // Nothing detected yet: a thorough read of the box area, then the whole frame.
   if (!video.videoWidth) return;
   const r0 = boxRegion();
@@ -982,6 +1039,7 @@ function render() {
       b.onclick = () => { editingId = it.id; render(); }; main.appendChild(b);
       const c = check(it.code, it.fmt);
       if (c.cls === "bad") { const f = document.createElement("div"); f.className = "flags bad"; f.textContent = c.text; main.appendChild(f); }
+      else if (it.flag === "check") { const f = document.createElement("div"); f.className = "flags warn"; f.textContent = "⚠ Unusual code · tap the picture to check the printed digits"; main.appendChild(f); }
     }
     row.appendChild(main);
     if (state.mode === "count") {

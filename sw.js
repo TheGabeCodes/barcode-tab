@@ -1,6 +1,6 @@
 // Barcode Tab service worker: keeps the page and barcode reader available offline.
 // Bump VERSION when any cached file changes so phones pick up the new files.
-const VERSION = "barcode-tab-v19";
+const VERSION = "barcode-tab-v20";
 const FILES = [
   "./",
   "./index.html",

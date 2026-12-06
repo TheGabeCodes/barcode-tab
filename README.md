@@ -38,6 +38,7 @@ Every code you add keeps two pictures from that moment: a sharp close-up of the 
 - While the camera is on, **Just added** under the camera shows the last few, numbered to match your tab.
 - Each item on your tab shows its close-up. Tap it to see both pictures bigger.
 - Rescanning a code that's already on your tab keeps the first snapshot. Codes you type in have none.
+- **⚠ Unusual code.** North American products almost always have 12-digit UPCs. A 13-digit code (other than a book's ISBN) is either a real import or a misread, so it's only added once its snapshot confirms it, and it gets a gold "Unusual code" mark on your tab. Tap its picture and compare the printed digits.
 - Snapshots stay on your phone with your tab. They aren't included in Copy, Share or CSV.
 
 ## Modes
@@ -94,6 +95,7 @@ After the first visit, the page and the barcode reader are cached on the phone, 
 A checkout mode. Turn on **Running tab** in the settings at the bottom, and each barcode goes on your tab once it reads cleanly twice in a row, with no tap. It works like a grocery-store scanner: slide, beep, next. It's handy with the phone propped up or on a stand. A small gold badge with circular arrows shows in the bottom-left corner of the camera view while it's on.
 
 - **Two reads to be sure.** A code is added once it reads the same twice in a row with a valid check digit, which takes a split second. A rare misread can still pass the check digit, but it almost never repeats exactly, so this keeps bad codes off your tab. The same rule applies to the green outline and **Capture**. If a barcode flashing past the camera ever gets added by mistake, tap **Undo**.
+- **Checked against its picture.** Before a new code goes on your tab, the app reads the close-up snapshot of that moment again with a slower, more careful reader. If the snapshot shows a different code, the live read was wrong and nothing is added; keep the case in view and the real code will go on. If the snapshot is too blurry to read, it tries the next moments for up to a second. This applies to **Capture** too.
 - **No repeat adds.** A barcode that stays in view isn't added again until it has left the camera for about a second, so a case left sitting there doesn't keep adding itself, even in Count mode.
 - **Works by ear.** One beep means added; two lower beeps mean it's already on your tab.
 - **Screen stays on.** The page asks the browser to keep the screen awake while the running tab is scanning. The diagnostic line shows whether that request was granted.
